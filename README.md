@@ -147,7 +147,8 @@ Images live in `~/sdlemu/ql/`, settings in `~/.config/sdlemu/settings.ini`; the 
 images are remembered across starts. `build/sdlql --help` lists the options.
 
 Keyboard, by position (a US layout): `` ` `` is £, Backspace is CTRL+←, Delete is CTRL+→,
-F6-F10 are SHIFT+F1-F5, Pause is CTRL+SPACE (break).
+F6-F10 are SHIFT+F1-F5, Pause is CTRL+SPACE (break). A gamepad gives keys, as the QL's joystick
+ports do: the d-pad or the left stick the cursor keys, A and X SPACE, B, Y and Start ENTER, Back ESC.
 
 ## How it works
 
