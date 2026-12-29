@@ -71,6 +71,7 @@ static const keymap_t usage_map[0x66] = {
     [0x3E] = K(QL_KEY_F5),
     [0x3F] = SHIFT(QL_KEY_F1), [0x40] = SHIFT(QL_KEY_F2), [0x41] = SHIFT(QL_KEY_F3),    /* F6-F10 */
     [0x42] = SHIFT(QL_KEY_F4), [0x43] = SHIFT(QL_KEY_F5),
+    [0x45] = CTRL(QL_KEY_SPACE),        /* F12: Break (macOS intercepts Ctrl+Space) */
     [0x48] = CTRL(QL_KEY_SPACE),        /* Pause/Break */
     [0x4C] = CTRL(QL_KEY_RIGHT),        /* Delete */
     [0x4F] = K(QL_KEY_RIGHT), [0x50] = K(QL_KEY_LEFT), [0x51] = K(QL_KEY_DOWN), [0x52] = K(QL_KEY_UP),
@@ -83,7 +84,7 @@ static const keymap_t usage_map[0x66] = {
     [0x5D] = K(QL_KEY_5), [0x5E] = K(QL_KEY_6), [0x5F] = K(QL_KEY_7), [0x60] = K(QL_KEY_8),
     [0x61] = K(QL_KEY_9), [0x62] = K(QL_KEY_0),
     [0x63] = K(QL_KEY_PERIOD),
-    [0x64] = K(QL_KEY_BACKSLASH),       /* non-US \ (ISO key left of Z) */
+    [0x64] = K(QL_KEY_POUND),           /* ISO ` ~ (left of Z) -> QL £ / ~ */
 };
 
 static uint8_t s_count[QL_KEYS];        /* presses holding each QL key */
