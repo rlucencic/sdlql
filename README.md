@@ -148,8 +148,8 @@ the Trump Card. Only the ones you want are needed. Not part of this repository.
 Images live in `~/sdlemu/ql/`, settings in `~/.config/sdlemu/settings.ini`; the inserted
 images are remembered across starts. `build/sdlql --help` lists the options.
 
-Keyboard, by position (a US layout): `` ` `` is £, Backspace is CTRL+←, Delete is CTRL+→,
-F6-F10 are SHIFT+F1-F5, Pause is CTRL+SPACE (break). A gamepad gives keys, as the QL's joystick
+Keyboard, by position (a US / Apple ISO layout): `` ` `` is £, Backspace is CTRL+←, Delete is CTRL+→,
+F6-F10 are SHIFT+F1-F5, Pause or F12 is CTRL+SPACE (break; F12 avoids macOS's Ctrl+Space shortcut). A gamepad gives keys, as the QL's joystick
 ports do: the d-pad or the left stick the cursor keys, A and X SPACE, B, Y and Start ENTER, Back ESC.
 
 ## How it works
