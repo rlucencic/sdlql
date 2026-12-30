@@ -14,6 +14,12 @@
 #include <strings.h>
 #include <time.h>
 #include <unistd.h>
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#endif
 #include "emu/log.h"
 #include "emu/emu.h"
 #include "ql.h"
@@ -31,9 +37,97 @@ static const char *const memory_names[] = { "128 KB", "640 KB", "" };
 static const char *const floppy_names[] = { "None", "Trump Card", "" };
 
 static ql_config_t s_cfg;
-static uint8_t *s_rom, *s_trump;
+static uint8_t *s_rom, *s_trump, *s_qubide;
 static bool s_started;
 static int s_rom_id;                    /* the ROM the machine started with */
+
+/* ---- QL Network (NET1_) over UDP (default 127.0.0.1:2335) ---- */
+#ifndef _WIN32
+static int s_net_fd = -1;
+static struct sockaddr_in s_net_peer;
+static uint8_t s_net_tx_buf[256];
+static int s_net_tx_n;
+
+static void net_open(void)
+{
+    static bool opened;
+    if (opened) {
+        return;
+    }
+    opened = true;
+    int port = 2335;
+    const char *env_p = getenv("QL_NET_PORT");
+    if (env_p && atoi(env_p) > 0) {
+        port = atoi(env_p);
+    }
+    const char *peer_ip = getenv("QL_NET_PEER");
+    if (!peer_ip || !peer_ip[0]) {
+        peer_ip = "127.0.0.1";
+    }
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) {
+        return;
+    }
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+#ifdef SO_REUSEPORT
+    setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &one, sizeof(one));
+#endif
+    setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &one, sizeof(one));
+    struct sockaddr_in bind_addr;
+    memset(&bind_addr, 0, sizeof(bind_addr));
+    bind_addr.sin_family = AF_INET;
+    bind_addr.sin_addr.s_addr = INADDR_ANY;
+    bind_addr.sin_port = htons((uint16_t)port);
+    if (bind(fd, (struct sockaddr *)&bind_addr, sizeof(bind_addr)) < 0) {
+        close(fd);
+        return;
+    }
+    fcntl(fd, F_SETFL, O_NONBLOCK);
+    memset(&s_net_peer, 0, sizeof(s_net_peer));
+    s_net_peer.sin_family = AF_INET;
+    s_net_peer.sin_port = htons((uint16_t)port);
+    inet_pton(AF_INET, peer_ip, &s_net_peer.sin_addr);
+    s_net_fd = fd;
+}
+
+static void net_tx(uint8_t byte)
+{
+    if (s_net_fd < 0) {
+        return;
+    }
+    if (s_net_tx_n < (int)sizeof(s_net_tx_buf)) {
+        s_net_tx_buf[s_net_tx_n++] = byte;
+    }
+}
+
+static void net_poll(void)
+{
+    net_open();
+    if (s_net_fd < 0) {
+        return;
+    }
+    if (s_net_tx_n > 0) {
+        (void)sendto(s_net_fd, s_net_tx_buf, (size_t)s_net_tx_n, 0,
+                     (struct sockaddr *)&s_net_peer, sizeof(s_net_peer));
+        s_net_tx_n = 0;
+    }
+    uint8_t rx[256];
+    ssize_t n = recvfrom(s_net_fd, rx, sizeof(rx), 0, NULL, NULL);
+    for (ssize_t i = 0; i < n; i++) {
+        ql_net_rx(rx[i]);
+    }
+}
+#else
+static void net_tx(uint8_t byte) { (void)byte; }
+static void net_poll(void) {}
+#endif
+
+static void run_frame(void)
+{
+    net_poll();
+    ql_run_frame();
+}
 
 /* ---- Memory ----
  *
@@ -47,6 +141,7 @@ static void reserve_memory(void)
     settings_load();
     s_rom = malloc(QL_ROM_SIZE);
     s_trump = malloc(QL_TRUMP_ROM_SIZE);
+    s_qubide = malloc(QL_QUBIDE_ROM_SIZE);
     s_cfg.ram = malloc(QL_RAM_640K);
     s_cfg.opcode_tables = NULL;
 }
@@ -86,10 +181,12 @@ static bool start(void)
         }
         s_cfg.trump_rom = s_trump;
     }
+    s_cfg.qubide_rom = s_qubide && rom_store_load(ROM_QUBIDE, s_qubide) ? s_qubide : NULL;
     if (!ql_init(&s_cfg)) {
         emu_set_message("The QL could not be set up: see the log.");
         return false;
     }
+    ql_net_tx(net_tx);
     ql_rtc_set_offset(settings.rtc_ofs);
     s_started = true;
     EMU_LOGI(TAG, "%s, %s%s", rom_full[settings.rom], memory_names[settings.memory],
@@ -153,29 +250,34 @@ static const emu_choice_t choices[] = {
 
 /* ---- Microdrives and floppy drives ---- */
 
-enum { DRIVE_MDV1, DRIVE_MDV2, DRIVE_FLP1, DRIVE_FLP2, DRIVES };
+enum { DRIVE_MDV1, DRIVE_MDV2, DRIVE_FLP1, DRIVE_FLP2, DRIVE_WIN1, DRIVES };
 
-static const char *const extensions[] = { ".mdv", ".img", NULL };
-static const char *const drive_names[] = { "MDV1_", "MDV2_", "FLP1_", "FLP2_" };
+static const char *const extensions[] = { ".mdv", ".img", ".win", ".hdf", NULL };
+static const char *const drive_names[] = { "MDV1_", "MDV2_", "FLP1_", "FLP2_", "WIN1_" };
 #define MDV_BYTES       174930          /* a blank cartridge image */
+#define WIN_BYTES       (20u * 1024 * 1024)
 static const disks_size_t sizes[] = {
     { MDV_BYTES, "Microdrive cartridge (.MDV)" },
     { QL_FLP_IMAGE_SIZE, "720 KB floppy disk (.IMG)" },
+    { WIN_BYTES, "20 MB QubIDE hard disk (.WIN)" },
 };
 
 static bool is_floppy(int drive)
 {
-    return drive >= DRIVE_FLP1;
+    return drive == DRIVE_FLP1 || drive == DRIVE_FLP2;
 }
 
 static bool insert(int drive, const char *path)
 {
+    if (drive == DRIVE_WIN1) return ql_hd_insert(path);
     return is_floppy(drive) ? ql_flp_insert(drive - DRIVE_FLP1, path) : ql_mdv_insert(drive, path);
 }
 
 static void eject(int drive)
 {
-    if (is_floppy(drive)) {
+    if (drive == DRIVE_WIN1) {
+        ql_hd_eject();
+    } else if (is_floppy(drive)) {
         ql_flp_eject(drive - DRIVE_FLP1);
     } else {
         ql_mdv_eject(drive);
@@ -184,17 +286,20 @@ static void eject(int drive)
 
 static const char *path(int drive)
 {
+    if (drive == DRIVE_WIN1) return ql_hd_path();
     return is_floppy(drive) ? ql_flp_path(drive - DRIVE_FLP1) : ql_mdv_path(drive);
 }
 
 static bool write_protected(int drive)
 {
+    if (drive == DRIVE_WIN1) return ql_hd_write_protected();
     return is_floppy(drive) ? ql_flp_write_protected(drive - DRIVE_FLP1) : ql_mdv_write_protected(drive);
 }
 
 static bool create(const char *path, uint32_t bytes)
 {
-    return bytes == MDV_BYTES ? ql_mdv_create(path) : ql_flp_create(path);
+    return bytes == MDV_BYTES ? ql_mdv_create(path) :
+           bytes == WIN_BYTES ? ql_hd_create(path, bytes) : ql_flp_create(path);
 }
 
 static bool ends_with(const char *name, const char *ext)
@@ -203,20 +308,24 @@ static bool ends_with(const char *name, const char *ext)
     return n > e && strcasecmp(name + n - e, ext) == 0;
 }
 
-/* Cartridges in the Microdrives, disk images in the floppy drives */
+/* Cartridges in the Microdrives, disk images in the floppy drives, .WIN/.HDF in WIN1_ */
 static bool accepts(int drive, const char *name)
 {
+    if (drive == DRIVE_WIN1) {
+        return ends_with(name, ".win") || ends_with(name, ".hdf") || ends_with(name, ".img");
+    }
     return ends_with(name, is_floppy(drive) ? ".img" : ".mdv");
 }
 
 static uint32_t default_size(int drive)
 {
+    if (drive == DRIVE_WIN1) return WIN_BYTES;
     return drive >= 0 && is_floppy(drive) ? QL_FLP_IMAGE_SIZE : MDV_BYTES;
 }
 
 static const char *extension_for(uint32_t bytes)
 {
-    return bytes == MDV_BYTES ? ".mdv" : ".img";
+    return bytes == MDV_BYTES ? ".mdv" : bytes == WIN_BYTES ? ".win" : ".img";
 }
 
 static const disks_config_t disks = {
@@ -276,7 +385,7 @@ static void keep_clock(void)
 /* At the end (the emulation stopped): what every_second() would have
  * written later, the cartridges, the disks and a clock just set
  */
-static void shutdown(void)
+static void on_shutdown(void)
 {
     ql_mdv_flush();
     ql_flp_flush();
@@ -535,7 +644,7 @@ static const emu_machine_t machine = {
     .storage = storage,
     .start = start,
     .reset = ql_reset,
-    .run_frame = ql_run_frame,
+    .run_frame = run_frame,
     .halted = ql_halted,
     .screen_mode = screen_mode,
     .screen_signature = ql_screen_signature,
@@ -555,7 +664,7 @@ static const emu_machine_t machine = {
     .console_command = console_command,
     .typing = ql_typing,
     .every_second = every_second,
-    .shutdown = shutdown,
+    .shutdown = on_shutdown,
 };
 
 int main(int argc, char **argv)

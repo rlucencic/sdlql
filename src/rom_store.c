@@ -10,6 +10,7 @@ static const struct {
     [ROM_JS] = { "js.rom", 48 * 1024, 32 * 1024 },
     [ROM_MINERVA] = { "minerva.rom", 48 * 1024, 32 * 1024 },
     [ROM_TRUMP] = { "trumpcard.rom", 32 * 1024, 16 * 1024 },
+    [ROM_QUBIDE] = { "qubide.rom", 16 * 1024, 8 * 1024 },
 };
 
 const char *rom_store_name(rom_id_t id)
@@ -27,7 +28,7 @@ uint32_t rom_store_size(rom_id_t id)
  */
 static bool plausible(rom_id_t id, const uint8_t *p)
 {
-    if (id == ROM_TRUMP) {
+    if (id == ROM_TRUMP || id == ROM_QUBIDE) {
         return p[0] == 0x4A && p[1] == 0xFB && p[2] == 0x00 && p[3] == 0x01;
     }
     uint32_t pc = ((uint32_t)p[4] << 24) | (p[5] << 16) | (p[6] << 8) | p[7];

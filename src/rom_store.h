@@ -7,7 +7,7 @@
  * The QL's ROMs: files in the machine's roms/ folder (emu_rom_read(),
  * ~/sdlemu/ql/roms), named as in esp32ql's roms/.
  */
-typedef enum { ROM_JS, ROM_MINERVA, ROM_TRUMP, ROM_COUNT } rom_id_t;
+typedef enum { ROM_JS, ROM_MINERVA, ROM_TRUMP, ROM_QUBIDE, ROM_COUNT } rom_id_t;
 
 #define ROM_STORE_MAX   (48 * 1024)     /* the system ROM: $00000-$0BFFF */
 
